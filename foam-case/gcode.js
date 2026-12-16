@@ -12,8 +12,9 @@ function gcode(s, paths) {
     ...(up ? [foam ? '(AIR RUN, ' + up + ' mm higher, outer lines only. Empty board, nothing on it)' : '(AIR RUN, ' + up + ' mm above the real cut. Empty board, nothing on it)'] : []), ...(low ? ['(Cut lowered ' + n(low) + ' mm: for a Z zero that sits that far above the board)'] : []), 'G90', 'G21', 'G17', 'M5', 'G53 G0 Z-5.000', '(TOOL/MILL,' + n(s.d) + ',0.000,0.000,0.00)', 'M6 T' + s.tool, 'M3 S' + s.rpm, 'G4 P5', 'G53 G0 Z-5.000');
   const wide = p => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]) } return b - a + d - c };
   for (const t of s.steps) {
-    const np = up ? 1 : Math.max(1, Math.ceil((t.b - t.a) / t.dp - .001)), z = k => Math.min(s.T + up - low - (t.a + (t.b - t.a) * k / np), up && foam ? s.T + 2 : 1e9); o.push('(' + t.l + ', ' + np + (np > 1 ? ' passes' : ' pass') + ')');
+    o.push('(' + t.l + ')');
     for (let c of paths[t.l]) {
+      const a = t.a - (c.u || 0), np = up ? 1 : Math.max(1, Math.ceil((t.b - a) / t.dp - .001)), z = k => Math.min(s.T + up - low - (a + (t.b - a) * k / np), up && foam ? s.T + 2 : 1e9);
       if (up && foam) c = { p: [c.p.reduce((a, b) => wide(b) > wide(a) ? b : a)], j: [0], w: 1 };   /* air run on foam files: only the outer line of every opening */
       for (let k = 1; k <= np; k++) c.p.forEach((p, i) => {
         const x = p[0], y = p[1], down = i ? c.j[i] : k > 1 && c.w;
