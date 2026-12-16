@@ -32,4 +32,34 @@ function gcode(s, paths) {
   }
   o.push('M5', 'G53 G0 Z-5.000', 'M30'); return { text: o.join('\r\n') + '\r\n', min: min };
 }
-if (typeof module != 'undefined') module.exports = gcode;
+/* Run file for one foam block from runs.json. All heights are above the board. s = {name, T: top of the tallest foam, low, air, rpm, plunge, feed, dp, thin: depth per pass for levelling}, r = runs.json[id] */
+function foamrun(s, r) {
+  const n = v => (Math.abs(v) < .0005 ? 0 : v).toFixed(3), low = s.low || 0, up = s.air || 0, o = [], flat = s.T < 15, safe = s.T + 5 + (up && flat ? up : 0); let X, Y, Z, F, min = 0;
+  const go = (g, x, y, z, f) => {
+    const D = (a, b) => a === undefined || b === undefined ? 0 : a - b, d = Math.hypot(D(x, X), D(y, Y), D(z, Z)); let w = g;
+    if (x !== undefined && (x !== X || y !== Y)) { w += ' X' + n(x) + ' Y' + n(y); X = x; Y = y }
+    if (z !== undefined && z !== Z) { w += ' Z' + n(z); Z = z }
+    if (w == g) return; if (g == 'G1' && f !== F) { w += ' F' + f; F = f }
+    o.push(w); min += d / (g == 'G1' ? f : 5000);
+  };
+  const wide = p => { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < p.length; i += 2) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); c = Math.min(c, p[i + 1]); d = Math.max(d, p[i + 1]) } return b - a + d - c };
+  o.push('(' + s.name + ')', '(Top of the foam ' + n(s.T) + ' mm above the board. X0 Y0: front left corner)', '(Bit: flat 6.350 mm, 50.8 mm out)', ...(low ? ['(Cut lowered ' + n(low) + ' mm: for a Z zero that sits that far above the board)'] : []), ...(up ? ['(AIR RUN, ' + up + ' mm higher, outer lines only. Empty board, nothing on it)'] : []),
+    'G90', 'G21', 'G17', 'M5', 'G53 G0 Z-5.000', '(TOOL/MILL,6.350,0.000,0.000,0.00)', 'M6 T201', 'M3 S' + s.rpm, 'G4 P5', 'G53 G0 Z-5.000');
+  for (const t of r.ops) {
+    const top = s.T + t.dt, z0 = t.z0 === null ? top : Math.min(t.z0, top), dp = t.l == 'THIN' ? s.thin : s.dp; o.push('(' + t.l + ' to ' + [...new Set(t.c.map(c => n(c.z ?? t.z1)))].join(' and ') + ')');
+    for (let c of t.c) {
+      const z1 = c.z ?? t.z1, np = up ? 1 : Math.max(1, Math.ceil((z0 - z1) / dp - .001)), z = k => Math.min(z0 + (z1 - z0) * k / np + up, up ? safe - 2 : 1e9) - low;
+      if (z0 - z1 < .01) continue;
+      if (up) c = { p: [c.p.reduce((a, b) => wide(b) > wide(a) ? b : a)], j: [0], w: 1 };
+      for (let k = 1; k <= np; k++) c.p.forEach((p, i) => {
+        const down = i ? c.j[i] : k > 1 && c.w, q = z(k - 1) + 1 + low;
+        if (!down) { if (Z !== undefined) go('G0', undefined, undefined, safe); go('G0', p[0], p[1]); go('G0', undefined, undefined, safe); if (q < safe) go('G0', undefined, undefined, q) }
+        else go('G1', p[0], p[1], undefined, s.feed);
+        go('G1', undefined, undefined, z(k), s.plunge); for (let m = 2; m < p.length; m += 2) go('G1', p[m], p[m + 1], undefined, s.feed);
+      });
+      go('G0', undefined, undefined, safe);
+    }
+  }
+  o.push('M5', 'G53 G0 Z-5.000', 'M30'); return { text: o.join('\r\n') + '\r\n', min };
+}
+if (typeof module != 'undefined') { module.exports = gcode; gcode.foamrun = foamrun }
