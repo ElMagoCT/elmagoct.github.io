@@ -1,6 +1,6 @@
 /* Run file for Carbide Motion (mm). Zero: front left corner, Z 0 on the board. s = {name, T: stock thickness, tool: number, d: bit, rpm, plunge, ramp, steps: [{l: layer, a: start depth, b: max depth, dp: depth per pass, f: feed}]}, paths = paths.json[id] */
 function gcode(s, paths) {
-  const n = v => (Math.abs(v) < .0005 ? 0 : v).toFixed(3), o = [], safe = s.T + 5; let X, Y, Z, F, min = 0;
+  const n = v => (Math.abs(v) < .0005 ? 0 : v).toFixed(3), o = [], up = s.air || 0, safe = s.T + 5 + up; let X, Y, Z, F, min = 0;
   const go = (g, x, y, z, f) => {
     const D = (a, b) => a === undefined || b === undefined ? 0 : a - b, d = Math.hypot(D(x, X), D(y, Y), D(z, Z)); let w = g;
     if (x !== undefined && (x !== X || y !== Y)) { w += ' X' + n(x) + ' Y' + n(y); X = x; Y = y }
@@ -9,9 +9,9 @@ function gcode(s, paths) {
     o.push(w); min += d / (g == 'G1' ? f : 5000);
   };
   o.push('(' + s.name + ')', '(Stock thickness ' + n(s.T) + ' mm. X0 Y0: front left corner. Z0: on the board, under the stock)', '(Bit: flat ' + n(s.d) + ' mm. Air run first. Not tested on a machine yet)',
-    'G90', 'G21', 'G17', 'M5', 'G53 G0 Z-5.000', '(TOOL/MILL,' + n(s.d) + ',0.000,0.000,0.00)', 'M6 T' + s.tool, 'M3 S' + s.rpm, 'G4 P5', 'G53 G0 Z-5.000');
+    ...(up ? ['(AIR RUN, ' + up + ' mm above the real cut. Empty board, nothing on it)'] : []), 'G90', 'G21', 'G17', 'M5', 'G53 G0 Z-5.000', '(TOOL/MILL,' + n(s.d) + ',0.000,0.000,0.00)', 'M6 T' + s.tool, 'M3 S' + s.rpm, 'G4 P5', 'G53 G0 Z-5.000');
   for (const t of s.steps) {
-    const np = Math.max(1, Math.ceil((t.b - t.a) / t.dp - .001)), z = k => s.T - (t.a + (t.b - t.a) * k / np); o.push('(' + t.l + ', ' + np + (np > 1 ? ' passes' : ' pass') + ')');
+    const np = up ? 1 : Math.max(1, Math.ceil((t.b - t.a) / t.dp - .001)), z = k => s.T + up - (t.a + (t.b - t.a) * k / np); o.push('(' + t.l + ', ' + np + (np > 1 ? ' passes' : ' pass') + ')');
     for (const c of paths[t.l]) {
       for (let k = 1; k <= np; k++) c.p.forEach((p, i) => {
         const x = p[0], y = p[1], down = i ? c.j[i] : k > 1 && c.w;
